@@ -217,6 +217,7 @@ class YTMPlayerApp(
 
         # Services (initialized in on_mount).
         self.ytmusic: YTMusicService | None = None
+        self.auth: AuthManager | None = None
         self.player: Player | None = None
         self.queue: QueueManager = QueueManager()
         self.stream_resolver: StreamResolver | None = None
@@ -268,6 +269,9 @@ class YTMPlayerApp(
 
         # Consecutive stream failure counter (prevents infinite skip loops).
         self._consecutive_failures: int = 0
+        # Last time stale browser cookies were refreshed after a stream
+        # failure (monotonic seconds); rate-limits the refresh attempt.
+        self._last_cookie_refresh: float = 0.0
 
         # Playback requests, play attempts, retry, refill and debounce.
         self._ownership: PlaybackOwnership = PlaybackOwnership()
@@ -633,6 +637,7 @@ class YTMPlayerApp(
             cookies_file=self.settings.yt_dlp.cookies_file,
             cookie_browser=self.settings.yt_dlp.cookie_browser,
         )
+        self.auth = auth
         if not auth.is_authenticated():
             self.notify(
                 "Not signed in to YouTube Music. Run `ytm setup` to connect your account.",

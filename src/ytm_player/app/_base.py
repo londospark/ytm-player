@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from ytm_player.config.keymap import KeyMap
     from ytm_player.config.settings import Settings
     from ytm_player.ipc import IPCServer
+    from ytm_player.services.auth import AuthManager
     from ytm_player.services.cache import CacheManager
     from ytm_player.services.discord_rpc import DiscordRPC
     from ytm_player.services.download import DownloadService
@@ -73,6 +74,7 @@ if TYPE_CHECKING:
 
         # ── Core services (initialized in on_mount; may be None pre-mount) ──
         ytmusic: YTMusicService | None
+        auth: AuthManager | None
         player: Player | None
         queue: QueueManager
         stream_resolver: StreamResolver | None
@@ -109,6 +111,7 @@ if TYPE_CHECKING:
         # ── Playback state tracking ────────────────────────────────────
         _track_start_position: float
         _consecutive_failures: int
+        _last_cookie_refresh: float
         _ownership: PlaybackOwnership
         _ytm_reported_generation: int
         _local_history_claim: _LocalHistoryClaim | None

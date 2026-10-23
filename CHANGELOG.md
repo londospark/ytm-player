@@ -16,6 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 **Fixes**
 
+- **Streams no longer stay broken when the browser rotates its cookies** — browsers refresh their YouTube cookies on their own, so the snapshot `ytm setup` saved can start returning 403 from `googlevideo` while the sign-in still validates. The first stream failure now re-reads the configured (or auto-detected) browser's cookies, at most once a minute, and retries the track with the fresh snapshot instead of skipping it. (#191)
 - **Reduced stream throttling**. On supported builds, mpv requests YouTube audio in 10 MiB chunks over persistent connections. Streams pinned to an IP family use FFmpeg and need FFmpeg 8.1 or newer for chunking. Thanks to @glywil for the fix ([#221](https://github.com/peternaame-boop/ytm-player/pull/221)).
 - **Stereo playback on CoreAudio**. ytm-player requests interleaved float audio on all platforms. On macOS 27 with mpv older than 0.42, this lets stereo tracks with planar audio play through CoreAudio. Mono output can still fall back to AVFoundation ([mpv#18384](https://github.com/mpv-player/mpv/issues/18384)). Thanks to @glywil for the fix ([#221](https://github.com/peternaame-boop/ytm-player/pull/221), [#223](https://github.com/peternaame-boop/ytm-player/pull/223)).
 - **Stop cancels a pending retry**: when a track failed and its retry was still pending, pressing Stop left the retry set. Stop now clears it ([#225](https://github.com/peternaame-boop/ytm-player/issues/225), [#226](https://github.com/peternaame-boop/ytm-player/pull/226)).
