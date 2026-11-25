@@ -135,6 +135,9 @@ class PlaylistPicker(BasePopup[str | None]):
         self.video_ids = video_ids
         self.tracks = tracks or []
         self._playlists: list[dict[str, Any]] = []
+        # A fetch that failed (as opposed to returning nothing): the status
+        # line says so instead of blaming an account that has playlists.
+        self._load_failed = False
         # One flow owns the picker at a time, from the gesture that starts
         # it (Enter on a playlist, or on Create New) until it ends in a
         # failure the user can retry or in the picker closing. Gestures that
@@ -161,22 +164,29 @@ class PlaylistPicker(BasePopup[str | None]):
         """Kick off an async worker to fetch user playlists."""
         self.run_worker(self._fetch_playlists(), name="fetch_playlists")
 
-    async def _fetch_playlists(self) -> list[dict[str, Any]]:
+    async def _fetch_playlists(self) -> list[dict[str, Any]] | None:
+        """Fetch the library playlists; None when the fetch failed.
+
+        The service reports a failed fetch as None rather than an empty
+        list, which is what lets the picker avoid claiming the account has
+        no playlists when it simply could not read them.
+        """
         try:
             ytmusic = cast("YTMHostBase", self.app).ytmusic
             assert ytmusic is not None
-            playlists = await ytmusic.get_library_playlists(limit=None)
-            return playlists
+            return await ytmusic.get_library_playlists(limit=None)
         except Exception:
             logger.exception("Failed to fetch library playlists")
-            return []
+            return None
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.name != "fetch_playlists":
             return
 
         if event.state == WorkerState.SUCCESS:
-            self._playlists = event.worker.result or []
+            result = event.worker.result
+            self._load_failed = result is None
+            self._playlists = result or []
             self._sort_by_recent()
             self._populate_list()
         elif event.state == WorkerState.ERROR:
@@ -218,7 +228,10 @@ class PlaylistPicker(BasePopup[str | None]):
         # Always show "Create New" at the top.
         list_view.append(_CreateNewItem())
 
-        if not self._playlists:
+        if self._load_failed:
+            status.update("Couldn't load playlists — try again, or run `ytm setup`")
+            filter_input.display = False
+        elif not self._playlists:
             status.update("No playlists found")
             filter_input.display = False
         else:

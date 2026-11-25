@@ -381,3 +381,20 @@ async def test_an_unconfirmed_add_after_creating_keeps_the_picker_owned():
             await _assert_owned_for_good(app, pilot, picker, calls)
             await _assert_guidance_survives_filtering(app, pilot, picker, calls, guidance)
             app.ytmusic.create_playlist.assert_awaited_once()
+
+
+# ── A fetch that failed ───────────────────────────────────────────────
+
+
+async def test_a_failed_fetch_says_so_instead_of_no_playlists():
+    """A stale session makes the service return None, not []; saying the
+    account has no playlists would send the user looking for the wrong bug."""
+    a, b, c = _patches()
+    with a, b, c:
+        app = _Host()
+        app.ytmusic.get_library_playlists = AsyncMock(return_value=None)
+        async with app.run_test() as pilot:
+            picker = await _ready(app, pilot)
+            assert _status(picker) == "Couldn't load playlists — try again, or run `ytm setup`"
+            # Creating one is still offered; only the account's list is missing.
+            assert [getattr(ch, "playlist_id", None) for ch in _view(picker).children] == [None]

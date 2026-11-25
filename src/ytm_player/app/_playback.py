@@ -430,6 +430,13 @@ class PlaybackMixin(YTMHostBase):
             logger.exception("Refreshing stream cookies from the browser failed")
             return False
         if refreshed:
+            # The API client holds the headers snapshot it was built from;
+            # those cookies are the stale ones, so it is signed out (library
+            # fetches then answer with nothing at all). Rebuild it from the
+            # file this refresh just wrote.
+            ytmusic = getattr(self, "ytmusic", None)
+            if ytmusic is not None:
+                ytmusic.invalidate_client()
             logger.info("Refreshed stream cookies from the browser after a stream failure")
         return refreshed
 

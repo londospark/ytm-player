@@ -244,6 +244,19 @@ class YTMusicService:
                         self._ytm = YTMusic(str(self._auth_path), user=self._user)
         return self._ytm
 
+    def invalidate_client(self) -> None:
+        """Drop the cached client so the next call rebuilds it from auth.json.
+
+        Call after anything else refreshes auth.json — the stream-cookie
+        refresh that runs after a stream failure, for one. The cached client
+        carries the headers snapshot it was built from, and cookies the
+        browser has rotated since then leave it signed out: every call then
+        answers as an anonymous visitor (library fetches come back empty)
+        until the client is replaced.
+        """
+        with self._client_init_lock:
+            self._ytm = None
+
     async def _call(self, func: Any, *args: Any, timeout: int | None = None, **kwargs: Any) -> Any:
         """Run a sync ytmusicapi method in a thread with timeout.
 
@@ -290,16 +303,31 @@ class YTMusicService:
         Raises *error* when renewal is refused, fails, or a recent attempt
         failed and the cooldown has not elapsed.
         """
+        client = await self._renew_session_for(failed_client, method_name)
+        if client is None:
+            raise error
+        return client
+
+    async def _renew_session_for(self, failed_client: Any, method_name: str = "") -> Any | None:
+        """Renew the expired session of *failed_client*; the client to retry on, or None.
+
+        The renewal itself, shared by callers holding an exception to
+        re-raise (``_renewed_client_for``) and callers that saw the session
+        expire with no exception at all: stale cookies make YouTube answer as
+        an anonymous visitor, which ytmusicapi reports as an empty result
+        rather than an error. Returns None when renewal is refused, fails, or
+        a recent attempt failed and the cooldown has not elapsed.
+        """
         auth_manager = self._auth_manager
         if auth_manager is None:
-            raise error
+            return None
         identity = self._client_identities.get(failed_client)
         if identity is None:
             logger.warning(
                 "YouTube Music session expired and this client has no recorded account "
                 "identity; not renewing automatically. Run `ytm setup`."
             )
-            raise error
+            return None
         async with self._auth_refresh_lock:
             if self._ytm is failed_client or self._ytm is None:
                 remaining = self._renewal_retry_after - time.monotonic()
@@ -309,7 +337,7 @@ class YTMusicService:
                         "not trying again for another %.0fs",
                         remaining,
                     )
-                    raise error
+                    return None
                 logger.info("YouTube Music session expired; refreshing browser credentials")
                 if self._on_auth_refresh is not None:
                     try:
@@ -319,7 +347,7 @@ class YTMusicService:
                 if not await asyncio.to_thread(auth_manager.try_auto_refresh, identity):
                     self._renewal_retry_after = time.monotonic() + _RENEWAL_COOLDOWN_SECONDS
                     logger.warning("Automatic YouTube Music session refresh failed")
-                    raise error
+                    return None
                 self._renewal_retry_after = 0.0
                 with self._client_init_lock:
                     self._ytm = None
@@ -332,7 +360,7 @@ class YTMusicService:
                     "not retrying the pending %s",
                     method_name or "call",
                 )
-                raise error
+                return None
             return client
 
     async def _run(self, func: Any, *args: Any, timeout: int | None = None, **kwargs: Any) -> Any:
@@ -406,13 +434,57 @@ class YTMusicService:
     # Library
     # ------------------------------------------------------------------
 
-    async def get_library_playlists(self, limit: int | None = 25) -> list[dict[str, Any]]:
-        """Return the user's library playlists. ``limit=None`` fetches all of them."""
+    async def get_library_playlists(self, limit: int | None = 25) -> list[dict[str, Any]] | None:
+        """Return the user's library playlists. ``limit=None`` fetches all of them.
+
+        Returns ``None`` on failure (session expired and not renewable,
+        network, server error) so callers can tell a failed fetch from an
+        account with no playlists — mirrors ``get_liked_songs``.
+
+        An empty answer is checked before it is believed: stale cookies make
+        YouTube answer as an anonymous visitor, and ytmusicapi returns ``[]``
+        for that instead of raising, so the renewal in ``_call`` never fires.
+        The session is asked who it is; when the answer is nobody it is
+        renewed and the fetch retried once. A genuinely empty library costs
+        one extra request.
+        """
         try:
-            return await self._call(self.client.get_library_playlists, limit=limit)
+            playlists = await self._call(self.client.get_library_playlists, limit=limit)
+            if playlists or self._auth_manager is None:
+                return playlists
+            if await self._session_signed_in():
+                return playlists
+            logger.warning(
+                "Library playlists came back empty and the session no longer names an "
+                "account; renewing the session before retrying"
+            )
+            client = await self._renew_session_for(self.client, "get_library_playlists")
+            if client is None:
+                return None
+            return await self._call(client.get_library_playlists, limit=limit)
         except Exception:
             logger.exception("get_library_playlists failed")
-            return []
+            return None
+
+    async def _session_signed_in(self) -> bool:
+        """True when the client's session still resolves to a signed-in account.
+
+        A stale session does not make every ytmusicapi method raise, so the
+        account menu is asked instead: it is inherently auth-bound, and an
+        anonymous session gets a signed-out menu that does not parse as an
+        account. Deliberately not routed through ``_run``: "signed out" is
+        the answer this probe exists to find, so it is not an API failure to
+        log or to count towards the consecutive-failure client reinit.
+        """
+        try:
+            account = await asyncio.wait_for(
+                asyncio.to_thread(self.client.get_account_info),
+                timeout=get_settings().playback.api_timeout,
+            )
+        except Exception:
+            logger.debug("Could not check whether the session is signed in", exc_info=True)
+            return False
+        return bool(isinstance(account, dict) and account.get("accountName"))
 
     async def get_library_albums(self, limit: int = 25) -> list[dict[str, Any]]:
         """Return the user's saved albums."""

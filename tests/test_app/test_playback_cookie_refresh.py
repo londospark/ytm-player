@@ -13,6 +13,7 @@ def _host():
     )
     host.auth = MagicMock()
     host.auth.try_auto_refresh = MagicMock(return_value=True)
+    host.ytmusic = MagicMock()
     host._last_cookie_refresh = 0.0
     return host
 
@@ -83,3 +84,30 @@ async def test_refresh_failure_is_swallowed_and_reported_false(monkeypatch):
     _clock(monkeypatch)
 
     assert await host._refresh_session_from_browser() is False
+
+
+async def test_the_api_client_is_dropped_after_a_successful_refresh(monkeypatch):
+    """The stream jar is not the only holder of the stale snapshot: the API
+    client keeps its own copy of the headers, so it must be rebuilt too."""
+    host = _host()
+    _clock(monkeypatch)
+
+    assert await host._refresh_session_from_browser() is True
+    host.ytmusic.invalidate_client.assert_called_once_with()
+
+
+async def test_the_api_client_is_kept_when_the_refresh_fails(monkeypatch):
+    host = _host()
+    host.auth.try_auto_refresh = MagicMock(return_value=False)
+    _clock(monkeypatch)
+
+    assert await host._refresh_session_from_browser() is False
+    host.ytmusic.invalidate_client.assert_not_called()
+
+
+async def test_a_host_without_an_api_client_still_refreshes(monkeypatch):
+    host = _host()
+    host.ytmusic = None
+    _clock(monkeypatch)
+
+    assert await host._refresh_session_from_browser() is True
