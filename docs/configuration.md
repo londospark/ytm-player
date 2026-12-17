@@ -137,7 +137,7 @@ predictive = true            # show search suggestions as you type
 
 ```toml
 [ui]
-theme = "ytm-dark"           # startup default Textual theme; a theme picked at runtime lasts for that session only
+theme = "ytm-dark"           # startup default Textual theme ("omarchy" follows the active Omarchy desktop palette); a theme picked at runtime lasts for that session only
 album_art = true             # show colored half-block album art in playback bar
 progress_style = "block"     # block or line
 sidebar_width = 30
@@ -156,6 +156,8 @@ show_queue_source = true     # show "Generated from: …" header on radio/discov
 ```
 
 `theme` is the startup default. Changing theme from Textual's command palette (`Ctrl+P` → `Theme`) updates the current session only and is not saved. To make the active theme the new default, run `Ctrl+P` → `Theme: Set Current as Default`, which writes it to `[ui] theme` in `config.toml`.
+
+Set `theme = "omarchy"` on an Omarchy desktop to follow its active theme: ytm-player reads `~/.local/state/omarchy/current/theme/colors.toml` (or the older `~/.config/omarchy/current/theme/colors.toml`), maps its palette to the UI, and reloads it when the desktop theme changes while ytm-player is running. If no Omarchy palette is found, it falls back to `ytm-dark`.
 
 Per-playlist Shuffle lock state (set via the `Shuffle lock` toggle in the
 Library page playlist header) is persisted separately to

@@ -53,6 +53,11 @@ from ytm_player.services.shuffle_prefs import ShufflePreferences
 from ytm_player.services.stream import StreamResolver
 from ytm_player.services.ytmusic import YTMusicService
 from ytm_player.ui.header_bar import HeaderBar
+from ytm_player.ui.omarchy import (
+    OMARCHY_THEME_NAME,
+    load_omarchy_theme,
+    omarchy_theme_token,
+)
 from ytm_player.ui.playback_bar import FooterBar, PlaybackBar
 from ytm_player.ui.selection_info_bar import SelectionInfoBar
 from ytm_player.ui.sidebars.lyrics_sidebar import LyricsSidebar
@@ -62,6 +67,7 @@ from ytm_player.ui.theme import DEFAULT_LYRIC_CURRENT, ThemeColors, get_theme
 logger = logging.getLogger(__name__)
 
 _POSITION_POLL_INTERVAL = 0.5
+_OMARCHY_THEME_POLL_INTERVAL = 2.0
 
 # Cache for theme.toml so get_css_variables doesn't re-parse TOML on
 # every CSS resolution.  Invalidated when the file's mtime changes
@@ -209,10 +215,21 @@ class YTMPlayerApp(
 
         self.register_theme(YTM_DARK)
 
+        # Follow the desktop palette when Omarchy is present.
+        omarchy_theme = load_omarchy_theme()
+        if omarchy_theme is not None:
+            self.register_theme(omarchy_theme)
+        self._omarchy_theme_token = omarchy_theme_token()
+        self._omarchy_theme_timer: Any = None
+
         # Configuration.
         self.settings: Settings = get_settings()
         self.keymap: KeyMap = get_keymap()
-        self.theme = self.settings.ui.theme or "ytm-dark"
+        configured_theme = self.settings.ui.theme or "ytm-dark"
+        if configured_theme == OMARCHY_THEME_NAME and omarchy_theme is None:
+            logger.warning("Omarchy theme selected but no active colors.toml; using ytm-dark")
+            configured_theme = "ytm-dark"
+        self.theme = configured_theme
         self.theme_colors: ThemeColors = get_theme()
 
         # Services (initialized in on_mount).
@@ -493,6 +510,23 @@ class YTMPlayerApp(
             self.call_next(partial(self.refresh_css, animate=False))
         except Exception:
             pass
+
+    def _check_omarchy_theme(self) -> None:
+        """Reload the Omarchy palette when the desktop theme changes."""
+        if self.theme != OMARCHY_THEME_NAME:
+            return
+        token = omarchy_theme_token()
+        if token is None or token == self._omarchy_theme_token:
+            return
+        theme = load_omarchy_theme()
+        if theme is None:
+            return
+        self._omarchy_theme_token = token
+        self.register_theme(theme)
+        # Re-registering under the same name does not change the `theme`
+        # reactive, so run the same watchers a theme-name change would.
+        self._watch_theme(self.theme)
+        self.watch_theme(self.theme)
 
     def action_set_current_theme_as_default(self) -> None:
         """Persist the active runtime theme as the config.toml default."""
@@ -828,6 +862,12 @@ class YTMPlayerApp(
         # Poll playback position on a timer (avoids cross-thread issues).
         self._poll_timer = self.set_interval(_POSITION_POLL_INTERVAL, self._poll_position)
 
+        # Follow Omarchy theme switches while the TUI stays open.
+        if self.theme == OMARCHY_THEME_NAME:
+            self._omarchy_theme_timer = self.set_interval(
+                _OMARCHY_THEME_POLL_INTERVAL, self._check_omarchy_theme
+            )
+
         # Dim the header lyrics toggle until a track is playing.
         try:
             header = self.query_one("#app-header", HeaderBar)
@@ -926,6 +966,11 @@ class YTMPlayerApp(
             "stop position timer", self._poll_timer.stop
         ):
             self._poll_timer = None
+
+        if self._omarchy_theme_timer is not None and await _step(
+            "stop Omarchy theme timer", self._omarchy_theme_timer.stop
+        ):
+            self._omarchy_theme_timer = None
 
         if self.player:
             # Log the final track listen duration.

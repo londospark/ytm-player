@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/).
 
 ---
 
+### Unreleased
+
+**New features**
+
+- **Follow the Omarchy desktop theme**: set `[ui] theme = "omarchy"` to build ytm-player's colours from the active Omarchy `colors.toml`. The palette reloads when the desktop theme changes while ytm-player is open, and falls back to `ytm-dark` if no Omarchy palette is present.
+
+---
+
 ### v2.3.0 (2026-11-25)
 
 **New features**

@@ -132,6 +132,7 @@ if TYPE_CHECKING:
 
         # ── Lifecycle / IPC ────────────────────────────────────────────
         _poll_timer: Any
+        _omarchy_theme_timer: Any
         _ipc_server: IPCServer | None
 
         # ── Sidebar state ──────────────────────────────────────────────
